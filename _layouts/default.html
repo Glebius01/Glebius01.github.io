@@ -6,8 +6,14 @@
   <title>{{ page.title | default: site.title }}</title>
   
   <!-- Font Awesome CDN for Icons -->
+  <!-- Fonts: Inter (text) + JetBrains Mono (headings) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   
+  {% if page.room %}<link rel="stylesheet" href="{{ '/assets/css/room-card.css' | relative_url }}">{% endif %}
   <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}">
  
 </head>
@@ -59,6 +65,7 @@
   </header>
 
   <main>
+    {% if page.room %}<div id="room-card" data-room="{{ page.room | escape }}"></div>{% endif %}
     {{ content }}
   </main>
 
@@ -72,7 +79,7 @@
   <!-- Writeup pages: centred column, optional TOC, screenshot lightbox -->
   <script>
     (function () {
-      var MAX_LEVEL = 4;        // TOC includes h1–h3 (use 4 to add h4)
+      var MAX_LEVEL = 3;        // TOC includes h1–h3 (use 4 to add h4)
       var MIN_HEADINGS = 3;     // fewer headings than this = no TOC, text stays centred
       var OFFSET = 120;         // px from top of viewport that counts as "current section"
 
@@ -81,7 +88,7 @@
 
       /* ---------- collect headings (before we move any nodes) ---------- */
       var heads = Array.prototype.filter.call(main.querySelectorAll('h1, h2, h3, h4'), function (h) {
-        return Number(h.tagName[1]) <= MAX_LEVEL && h.textContent.trim();
+        return Number(h.tagName[1]) <= MAX_LEVEL && h.textContent.trim() && !h.closest('.wc-card');
       });
       var h1s = heads.filter(function (h) { return h.tagName === 'H1'; });
       if (h1s.length === 1 && heads[0] === h1s[0]) heads.shift();   // lone h1 = page title
@@ -192,7 +199,7 @@
       function initLightbox() {
         // screenshots inside links keep their link behaviour; add class "no-zoom" to opt out
         var imgs = Array.prototype.filter.call(body.querySelectorAll('img'), function (img) {
-          return !img.closest('a') && !img.classList.contains('no-zoom');
+          return !img.closest('a') && !img.classList.contains('no-zoom') && !img.closest('.wc-card');
         });
         if (!imgs.length) return;
 
@@ -268,5 +275,42 @@
       }
     })();
   </script>
+
+  {% if page.room %}
+  <!-- Room / machine info card: renders JSON saved in /meta/ (no live API calls from the browser) -->
+  <script type="module">
+    import { roomCardHtml } from "{{ '/assets/js/room-card.js' | relative_url }}";
+
+    var el = document.getElementById('room-card');
+    var META = "{{ '/meta/' | relative_url }}";
+    var slug = function (t) { return t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); };
+
+    // mirrors room_key() / meta_path() in writeup_cards.py
+    function locate(room) {
+      var u; try { u = new URL(room); } catch (e) { return null; }
+      var host = u.hostname.toLowerCase(), m;
+      if (host === 'tryhackme.com' || host.endsWith('.tryhackme.com')) {
+        m = u.pathname.match(/^\/(?:room|jr)\/([A-Za-z0-9_-]+)/);
+        return m ? { dir: 'thm', file: slug(m[1].toLowerCase()) + '.json' } : null;
+      }
+      if ((host === 'hackthebox.com' || host.endsWith('.hackthebox.com')) && host.indexOf('academy.') !== 0) {
+        m = u.pathname.match(/^\/(machines|challenges)\/([^/?#]+)/);
+        if (m) return { dir: 'htb', file: (m[1] === 'machines' ? 'machine-' : 'challenge-') + slug(decodeURIComponent(m[2])) + '.json' };
+      }
+      return null;
+    }
+
+    var where = el && locate(el.getAttribute('data-room'));
+    if (!where) { if (el) el.remove(); }
+    else {
+      fetch(META + where.dir + '/' + where.file)
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (meta) {
+          el.innerHTML = roomCardHtml(meta, { iconBase: META + where.dir + '/', headingLevel: 'h2' });
+        })
+        .catch(function () { el.remove(); });   // no data yet: the writeup still reads fine
+    }
+  </script>
+  {% endif %}
 </body>
 </html>
